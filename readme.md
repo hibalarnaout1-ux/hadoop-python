@@ -203,4 +203,4 @@ Les principales difficultés étaient liées à l'environnement plus qu'à l'alg
 **Perspectives :**
 - Exécuter les mêmes scripts sur un vrai cluster AWS EMR avec une étape « Streaming program ».
 - Utiliser un **combiner** pour réduire les données transférées lors du shuffle (75 Mo dans notre job).
-- Essayer d'autres traitements sur `purchases.txt` : total par produit, par moyen de paiement ou par mois.
+- Essayer d'autres traitements sur `purchases.txt` : total par produit, par moyen de paiement ou par mois .
