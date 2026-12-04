@@ -162,6 +162,10 @@ Chaque ville apparaît environ 40 000 fois et chaque moyen de paiement environ 8
 
 ### Captures d'écran
 
+**Docker Desktop** : les 3 conteneurs du cluster (`hadoop-master`, `hadoop-slave1`, `hadoop-slave2`) sont en cours d'exécution (points verts), avec les ports publiés 8040:8042 (slave1), 8041:8042 (slave2) et ceux du master. Les conteneurs `worker1` et `worker2` (image `hadoop-2.7.2`) sont arrêtés et ne sont pas utilisés dans ce TP.
+
+![Docker Desktop : les 3 conteneurs du cluster](captures/capture_docker.png)
+
 **YARN (ResourceManager, http://localhost:8088)** : job `FINISHED` / `SUCCEEDED`, 2 nœuds actifs.
 
 ![YARN : job terminé](captures/capture_yarn.png)
@@ -203,4 +207,4 @@ Les principales difficultés étaient liées à l'environnement plus qu'à l'alg
 **Perspectives :**
 - Exécuter les mêmes scripts sur un vrai cluster AWS EMR avec une étape « Streaming program ».
 - Utiliser un **combiner** pour réduire les données transférées lors du shuffle (75 Mo dans notre job).
-- Essayer d'autres traitements sur `purchases.txt` : total par produit, par moyen de paiement ou par mois .
+- Essayer d'autres traitements sur `purchases.txt` : total par produit, par moyen de paiement ou par mois.
