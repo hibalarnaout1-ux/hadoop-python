@@ -190,13 +190,17 @@ Chaque ville apparaît environ 40 000 fois et chaque moyen de paiement environ 8
 ### Homework AWS EMR
 Le sujet demande d'exécuter un job sur AWS EMR avec RosettaHub. **Non réalisé** à cause de l'erreur de connexion ci-dessus. Les mêmes scripts Python s'utiliseraient avec une étape EMR « Streaming program » (mapper et reducer en `s3://...`).
 
-## 6. Répartition du travail entre les membres du groupe
+## 6. Conclusion
 
-> **À compléter par le groupe** avec les vrais noms et les tâches réellement réparties.
+Ce TP a permis de déployer un **cluster Hadoop de 3 nœuds avec Docker**, de stocker un fichier de 211 Mo dans **HDFS** et de comprendre le fonctionnement du modèle **MapReduce** (Map, shuffle & sort, Reduce). Le **WordCount** et l'application **« total des ventes par magasin »** ont été écrits en Python avec Hadoop Streaming, testés en local, puis exécutés avec succès sur les 4 138 476 lignes de `purchases.txt` : **103 magasins** et un total général de **1 034 457 953,26**. Les résultats ont été validés sur un petit fichier dont la réponse est connue (250 / 250) et confirmés par deux exécutions identiques.
 
-| Membre | Tâches réalisées |
-|---|---|
-| [Nom Prénom 1] | [par exemple : déploiement du cluster Docker et chargement des données dans HDFS] |
-| [Nom Prénom 2] | [par exemple : WordCount en Python et tests locaux] |
-| [Nom Prénom 3] | [par exemple : application « total par magasin », validation des résultats] |
-| [Nom Prénom 4] | [par exemple : captures d'écran, rédaction du README] |
+Les principales difficultés étaient liées à l'environnement plus qu'à l'algorithme : version de Python du conteneur (3.5, sans f-strings), distinction entre le terminal Windows et le conteneur, Docker Desktop arrêté, et accès à RosettaHub pour le homework.
+
+**Limites :**
+- Le sujet est prévu en Java ; la version Python avec Hadoop Streaming reproduit le même traitement sans projet Maven ni compilation.
+- Le homework **AWS EMR** n'a pas été réalisé (erreur de connexion à RosettaHub).
+
+**Perspectives :**
+- Exécuter les mêmes scripts sur un vrai cluster AWS EMR avec une étape « Streaming program ».
+- Utiliser un **combiner** pour réduire les données transférées lors du shuffle (75 Mo dans notre job).
+- Essayer d'autres traitements sur `purchases.txt` : total par produit, par moyen de paiement ou par mois.
