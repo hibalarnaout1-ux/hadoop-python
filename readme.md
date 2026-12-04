@@ -1,129 +1,92 @@
-# TP1 - Traitement Batch avec Hadoop (HDFS et MapReduce) en Python
+# TP1 Hadoop : traitement Batch avec HDFS et MapReduce (Python)
 
-Version Python du TP1 Big Data : un cluster Hadoop de 3 noeuds lancé avec Docker, et des jobs MapReduce écrits en **Python** avec **Hadoop Streaming** (au lieu de Java).
+## 1. Description du projet
 
-Deux traitements sont réalisés :
+### Objectif
+Prendre en main le framework **Apache Hadoop** et le patron **MapReduce** : déployer un cluster Hadoop de 3 nœuds avec Docker, stocker des données dans **HDFS** et les traiter avec des jobs MapReduce écrits en **Python** (Hadoop Streaming).
 
-1. **WordCount** : compter les occurrences de chaque mot.
-2. **Application** : calculer le **total des ventes par magasin** à partir de `purchases.txt`.
+### Problématique
+Le fichier `purchases.txt` contient **4 138 476 achats** (211 Mo). Comment calculer le **total des ventes par magasin** sur un fichier de cette taille ? Un traitement séquentiel sur une seule machine ne passe pas à l'échelle. Avec MapReduce, le fichier est découpé en blocs répartis sur plusieurs nœuds : chaque nœud traite sa part (phase **Map**), puis les résultats sont regroupés par magasin et additionnés (phase **Reduce**).
 
-## Structure du projet
+Format des données (6 colonnes séparées par des **tabulations**) :
+
+```
+date        temps   magasin       produit   cout     paiement
+2012-12-31  17:59   Chula Vista   Music     380.67   Visa
+```
+
+## 2. Travail réalisé
+
+| # | Tâche | Résultat |
+|---|---|---|
+| 1 | Déploiement d'un cluster Hadoop 2.7.2 avec Docker (1 master + 2 esclaves) | 3 conteneurs `Up`, 2 DataNodes vivants |
+| 2 | Chargement de `purchases.txt` dans HDFS | 211 312 924 octets, réplication 2 |
+| 3 | **WordCount** en Python (`wordcount_mapper.py`, `wordcount_reducer.py`) | Testé en local puis sur le cluster |
+| 4 | **Application : total des ventes par magasin** (`magasin_mapper.py`, `magasin_reducer.py`) | 103 magasins, total 1 034 457 953,26 |
+| 5 | Script de test local `run_local.py` (simule map, tri, reduce) | Test des scripts sans Hadoop sous Windows |
+| 6 | Validation des résultats | Petit fichier connu (250 / 250), deux exécutions identiques (`diff`) |
+| 7 | Supervision du cluster | Interfaces web NameNode (50070) et YARN (8088) |
+| 8 | Option : combiner | Même résultat avec moins de données transférées |
+
+### Principe de l'application (total par magasin)
+
+| Phase | Traitement |
+|---|---|
+| Map | Découper la ligne sur la tabulation, vérifier les 6 colonnes, émettre (colonne 3 = magasin, colonne 5 = coût) |
+| Shuffle & sort | Hadoop regroupe et trie les couples par magasin |
+| Reduce | Additionner les coûts de chaque magasin (2 décimales) |
+
+### Structure du dépôt
 
 ```
 hadoop-python/
-├── wordcount_mapper.py      # Map du WordCount
-├── wordcount_reducer.py     # Reduce du WordCount
-├── magasin_mapper.py        # Map : emet (magasin, cout)
-├── magasin_reducer.py       # Reduce : somme des couts par magasin
-├── run_local.py             # (optionnel) simule map -> sort -> reduce en local
-├── sample_purchases.txt     # (optionnel) petit fichier de test
+├── wordcount_mapper.py       Map du WordCount
+├── wordcount_reducer.py      Reduce du WordCount
+├── magasin_mapper.py         Map : emet (magasin, cout)
+├── magasin_reducer.py        Reduce : somme des couts par magasin
+├── run_local.py              Simule map -> tri -> reduce en local
+├── sample_purchases.txt      Petit fichier de test (5 lignes)
+├── text.txt                  Petit fichier de test (4 lignes)
+├── resultat_magasin.txt      Resultat : total par magasin
+├── resultat_wordcount.txt    Resultat du WordCount
+├── captures/                 Captures d'ecran
 └── README.md
 ```
 
-## Prérequis
+### Installation et exécution (résumé)
 
-- Docker installé et fonctionnel
-- Cluster Hadoop 2.7.2 (image `liliasfaxi/spark-hadoop:hv-2.7.2`) : 1 master + 2 slaves
-- Python 3 (dans le conteneur : **Python 3.5.2**)
-- Le fichier `purchases.txt` (environ 211 Mo), format : `date  temps  magasin  produit  cout  paiement`, colonnes séparées par des **tabulations**
+**Prérequis :** Docker Desktop (lancé), PowerShell, Python 3 sur le PC (pour les tests locaux), le fichier `purchases.txt`.
 
-> **Important : Python 3.5.** Le conteneur n'accepte pas les f-strings (`print(f"...")`, Python 3.6+). Les scripts utilisent donc `print("%s\t%d" % (...))`, compatible avec toutes les versions.
+**PowerShell (machine hôte) : créer le cluster et copier les scripts**
 
-## 1. Lancer le cluster
-
-Sur la machine hôte (PowerShell / terminal) :
-
-```bash
+```powershell
 docker pull liliasfaxi/spark-hadoop:hv-2.7.2
 docker network create --driver=bridge hadoop
 
-docker run -itd --net=hadoop -p 50070:50070 -p 8088:8088 -p 7077:7077 \
-  --name hadoop-master --hostname hadoop-master liliasfaxi/spark-hadoop:hv-2.7.2
-docker run -itd -p 8040:8042 --net=hadoop --name hadoop-slave1 \
-  --hostname hadoop-slave1 liliasfaxi/spark-hadoop:hv-2.7.2
-docker run -itd -p 8041:8042 --net=hadoop --name hadoop-slave2 \
-  --hostname hadoop-slave2 liliasfaxi/spark-hadoop:hv-2.7.2
+docker run -itd --net=hadoop -p 50070:50070 -p 8088:8088 -p 7077:7077 -p 16010:16010 `
+    --name hadoop-master --hostname hadoop-master liliasfaxi/spark-hadoop:hv-2.7.2
+docker run -itd -p 8040:8042 --net=hadoop --name hadoop-slave1 `
+    --hostname hadoop-slave1 liliasfaxi/spark-hadoop:hv-2.7.2
+docker run -itd -p 8041:8042 --net=hadoop --name hadoop-slave2 `
+    --hostname hadoop-slave2 liliasfaxi/spark-hadoop:hv-2.7.2
 
-docker ps                              # vérifier que les 3 conteneurs sont "Up"
-docker exec -it hadoop-master bash     # entrer dans le master
+docker cp . hadoop-master:/root/hadoop-python
+docker exec -it hadoop-master bash
 ```
 
-Dans le conteneur :
+**bash (dans le conteneur) : démarrer Hadoop et charger les données**
 
 ```bash
-./start-hadoop.sh      # démarre HDFS et YARN
-jps                    # NameNode, SecondaryNameNode, ResourceManager
-```
-
-> **Repère :** prompt `PS C:\...` = machine hôte (commandes `docker ...`). Prompt `root@hadoop-master` = conteneur (commandes `hadoop ...`).
-
-## 2. Charger les données dans HDFS
-
-Dans le conteneur :
-
-```bash
+./start-hadoop.sh
+jps
 hadoop fs -mkdir -p input
 hadoop fs -put -f /root/purchases.txt input
-hadoop fs -ls input
-hadoop fs -tail input/purchases.txt
 ```
 
-Si `mkdir` répond `No such file or directory` : `hadoop fs -mkdir -p /user/root`.
-
-## 3. Tester en local (sans Hadoop)
-
-Le `sort` simule la phase shuffle & sort de Hadoop.
-
-```bash
-# Linux / macOS / Git Bash / conteneur
-cat file.txt | python3 wordcount_mapper.py | sort | python3 wordcount_reducer.py
-cat sample_purchases.txt | python3 magasin_mapper.py | sort | python3 magasin_reducer.py
-```
-
-Sous Windows (PowerShell) :
-
-```powershell
-python run_local.py wordcount_mapper.py wordcount_reducer.py file.txt
-python run_local.py magasin_mapper.py magasin_reducer.py sample_purchases.txt
-```
-
-Les fichiers de test doivent contenir de vraies **tabulations** (en PowerShell : `` `t ``).
-
-## 4. Copier les scripts dans le conteneur
-
-Depuis la **machine hôte** (jamais dans le conteneur) :
-
-```powershell
-docker cp . hadoop-master:/root/hadoop-python
-```
-
-Puis, dans le conteneur, vérifier l'absence de f-strings :
+**bash (dans le conteneur) : lancer le job « total des ventes par magasin »**
 
 ```bash
 cd /root/hadoop-python
-grep -n 'print(f' *.py      # ne doit rien afficher
-```
-
-## 5. Exécuter sur le cluster
-
-### WordCount
-
-```bash
-hadoop fs -rm -r -f output_wc
-
-hadoop jar $HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-2.7.2.jar \
-  -files wordcount_mapper.py,wordcount_reducer.py \
-  -mapper "python3 wordcount_mapper.py" \
-  -reducer "python3 wordcount_reducer.py" \
-  -input input/purchases.txt \
-  -output output_wc
-
-hadoop fs -tail output_wc/part-00000
-```
-
-### Application : total des ventes par magasin
-
-```bash
 hadoop fs -rm -r -f output_magasin
 
 hadoop jar $HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-2.7.2.jar \
@@ -136,72 +99,108 @@ hadoop jar $HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-2.7.2.jar \
 hadoop fs -cat output_magasin/part-00000 | head -20
 ```
 
-Variante avec **combiner** (même résultat, moins de données transférées) : ajouter `-combiner "python3 magasin_reducer.py"`.
+Le WordCount se lance de la même façon avec `wordcount_mapper.py`, `wordcount_reducer.py` et `-output output_wc`.
 
-Notes :
-
-- Hadoop refuse d'écrire dans un dossier de sortie existant : supprimer avant chaque relance (`hadoop fs -rm -r -f ...`).
-- Avec Streaming, le fichier résultat s'appelle `part-00000` (et non `part-r-00000` comme en Java).
-- Suivi des jobs : http://localhost:8088 (état `FINISHED` / `SUCCEEDED`).
-
-## 6. Récupérer les résultats sur Windows
+**Test local sans Hadoop (PowerShell) :**
 
 ```powershell
-docker exec hadoop-master hadoop fs -cat output_magasin/part-00000 | Out-File -Encoding utf8 resultat_magasin.txt
-docker exec hadoop-master hadoop fs -cat output_wc/part-00000 | Out-File -Encoding utf8 resultat_wordcount.txt
+python run_local.py magasin_mapper.py magasin_reducer.py sample_purchases.txt
 ```
 
-## Résultats obtenus
+> **Où taper chaque commande ?** Prompt `PS C:\...` = PowerShell (commandes `docker ...`). Prompt `root@hadoop-master` = conteneur (commandes `hadoop ...`). Dans PowerShell, une commande Hadoop s'écrit `docker exec hadoop-master hadoop ...`.
 
-Total des ventes par magasin (extrait, `purchases.txt`) :
+## 3. Technologies et bibliothèques utilisées
 
-| Magasin | Total |
+| Technologie | Rôle |
 |---|---|
-| Albuquerque | 10052311.42 |
-| Anaheim | 10076416.36 |
-| Anchorage | 9933500.40 |
-| Arlington | 10072207.97 |
-| Atlanta | 9997146.70 |
+| **Apache Hadoop 2.7.2** | HDFS (stockage distribué), YARN (gestion des ressources), MapReduce |
+| **Hadoop Streaming** (`hadoop-streaming-2.7.2.jar`) | Écrire le mapper et le reducer en Python |
+| **Docker / Docker Desktop** | Cluster de 3 conteneurs, image `liliasfaxi/spark-hadoop:hv-2.7.2` |
+| **Python 3.5.2** (conteneur) et Python 3 (PC) | Scripts mapper et reducer |
+| **PowerShell** et **bash** | Commandes sur la machine hôte et dans le conteneur |
+| **VS Code** | Édition du code |
+| **Git** | Dépôt du groupe |
 
-Validation sur un petit fichier (`text.txt`, 4 lignes) : `MagasinA = 100 + 150 = 250.00` et `MagasinB = 200 + 50 = 250.00`, ce qui correspond au résultat du job.
+**Bibliothèques Python :** uniquement la bibliothèque standard (`sys` pour lire `stdin` et écrire sur `stdout` ; `subprocess` dans `run_local.py`). Aucun paquet externe à installer.
 
-WordCount : les villes à deux mots sont coupées (`Las` et `Vegas` ont chacun 80178 occurrences), car le découpage se fait sur les espaces, comme `StringTokenizer` dans la version Java du TP.
+## 4. Résultats obtenus
 
-## Principe de l'application (MapReduce)
+### Total des ventes par magasin (extrait de `resultat_magasin.txt`)
 
-| Phase | Traitement |
+```
+Albuquerque     10052311.42
+Anaheim         10076416.36
+Anchorage       9933500.40
+Arlington       10072207.97
+Atlanta         9997146.70
+Aurora          9992970.92
+Austin          10057158.90
+Bakersfield     10031208.92
+Baltimore       10096521.45
+Baton Rouge     10131273.23
+```
+
+### Chiffres du job (compteurs Hadoop)
+
+| Mesure | Valeur |
 |---|---|
-| Map | Découper la ligne sur la tabulation, vérifier 6 colonnes, émettre `(colonne 3 = magasin, colonne 5 = coût)` |
-| Shuffle & sort | Hadoop regroupe et trie les couples par magasin |
-| Reduce | Additionner les coûts de chaque magasin (2 décimales) |
+| Lignes lues (Map input records) | 4 138 476 |
+| Magasins (Reduce input groups) | 103 |
+| Total général des ventes | 1 034 457 953,26 |
+| Panier moyen | environ 249,96 |
+| Tâches Map / Reduce | 2 / 1 (2 splits traités sur les 2 esclaves) |
+| Données transférées au reducer (shuffle) | 75 658 854 octets |
+| Durée | environ 40 secondes |
 
-## Problèmes fréquents
+### Validation
+- **Petit fichier connu** (`text.txt`, 4 lignes) : `MagasinA 250.00` (100 + 150) et `MagasinB 250.00` (200 + 50).
+- **Échantillon** (`sample_purchases.txt`) : `Chula Vista 400.00`, `Hialeah 200.00`, `Reno 277.27`.
+- **Deux exécutions** du job sur `purchases.txt` : résultats identiques (`diff` sans différence).
 
-| Symptôme | Cause | Solution |
+### Exemple WordCount (extrait de `resultat_wordcount.txt`)
+Chaque ville apparaît environ 40 000 fois et chaque moyen de paiement environ 828 000 fois (`MasterCard` 828 524, `Visa` 827 221). Les villes à deux mots sont coupées (`Las` et `Vegas` : 80 178 chacun), car le WordCount découpe sur les espaces.
+
+### Captures d'écran
+
+**YARN (ResourceManager, http://localhost:8088)** : job `FINISHED` / `SUCCEEDED`, 2 nœuds actifs.
+
+![YARN : job terminé](captures/capture_yarn.png)
+
+**NameNode (HDFS, http://localhost:50070)** : version 2.7.2, 2 Live Nodes, 0 Dead Node, aucun bloc sous-répliqué.
+
+![NameNode : vue d'ensemble](captures/capture_namenode_1.png)
+
+![NameNode : santé et stockage](captures/capture_namenode_2.png)
+
+## 5. Difficultés rencontrées et solutions apportées
+
+| Difficulté | Cause | Solution |
 |---|---|---|
-| `subprocess failed with code 1` (toutes les tentatives de map échouent) | f-strings avec Python 3.5 | Utiliser `print("%s\t%s" % (...))` |
-| `bash: docker: command not found` | `docker cp` tapé dans le conteneur | Le lancer depuis PowerShell, ou créer le fichier dans le conteneur avec `cat > f.py <<'EOF'` |
-| `hadoop` non reconnu (PowerShell) | Hadoop n'existe que dans le conteneur | `docker exec hadoop-master hadoop ...` |
-| `File exists` au `put` | Fichier déjà dans HDFS | Rien à faire, ou `hadoop fs -put -f` |
-| `Output directory ... already exists` | Dossier de sortie existant | `hadoop fs -rm -r -f output_xxx` |
-| Résultat vide pour `magasin` | Colonnes séparées par des espaces | Utiliser des tabulations (`cat -A fichier` affiche `^I`) |
-| `BrokenPipeError` avec `head` | `head` ferme le tube | Normal, à ignorer |
+| Les jobs échouent : `subprocess failed with code 1` | Python 3.5.2 dans le conteneur ne comprend pas les f-strings | Remplacer `print(f"...")` par `print("%s\t%s" % (...))` ; vérifier avec `grep -n 'print(f' *.py` |
+| Anciens scripts encore présents dans le conteneur | `docker cp` n'avait pas remplacé les fichiers corrigés | Recoller les scripts dans le conteneur, puis les ramener avec `docker cp hadoop-master:/root/hadoop-python/. .` |
+| `docker: command not found` | Commande `docker` tapée dans le conteneur | La taper dans PowerShell (machine hôte) |
+| `hadoop` non reconnu dans PowerShell | Hadoop n'existe que dans le conteneur | `docker exec hadoop-master hadoop ...` |
+| `failed to connect to the docker API` | Docker Desktop n'était pas lancé | Lancer Docker Desktop, puis `docker start` des 3 conteneurs et `./start-hadoop.sh` |
+| `Output directory ... already exists` | Hadoop n'écrase pas un dossier de sortie | `hadoop fs -rm -r -f output_xxx` avant chaque relance |
+| Noms de villes à deux mots (`Baton Rouge`) | Un découpage sur les espaces les couperait | Découper sur la **tabulation** dans le mapper |
+| Lignes mal formées possibles dans les données | Colonnes manquantes ou coût non numérique | Le mapper ignore les lignes qui n'ont pas 6 colonnes ou dont le coût n'est pas un nombre |
+| Test local sous Windows (pas de `sort` ni `cat` comme sous Linux) | PowerShell | Script `run_local.py` qui enchaîne map, tri et reduce |
+| Connexion à RosettaHub impossible (HTTP 404 après la connexion Google) | Page de retour introuvable côté RosettaHub | Non résolu : le homework AWS EMR n'a pas pu être réalisé (voir ci-dessous) |
 
-Pour diagnostiquer un job qui échoue :
+### Homework AWS EMR
+Le sujet demande d'exécuter un job sur AWS EMR avec RosettaHub. **Non réalisé** à cause de l'erreur de connexion ci-dessus. Les mêmes scripts Python s'utiliseraient avec une étape EMR « Streaming program » (mapper et reducer en `s3://...`).
 
-```bash
-hadoop fs -cat input/purchases.txt | head -1000 | python3 magasin_mapper.py | head -5
-yarn logs -applicationId application_XXXX
-```
+## 6. Conclusion
 
-## Homework : AWS EMR (RosettaHub)
+Ce TP a permis de déployer un **cluster Hadoop de 3 nœuds avec Docker**, de stocker un fichier de 211 Mo dans **HDFS** et de comprendre le fonctionnement du modèle **MapReduce** (Map, shuffle & sort, Reduce). Le **WordCount** et l'application **« total des ventes par magasin »** ont été écrits en Python avec Hadoop Streaming, testés en local, puis exécutés avec succès sur les 4 138 476 lignes de `purchases.txt` : **103 magasins** et un total général de **1 034 457 953,26**. Les résultats ont été validés sur un petit fichier dont la réponse est connue (250 / 250) et confirmés par deux exécutions identiques.
 
-Les mêmes scripts s'utilisent avec une étape **Streaming program** :
+Les principales difficultés étaient liées à l'environnement plus qu'à l'algorithme : version de Python du conteneur (3.5, sans f-strings), distinction entre le terminal Windows et le conteneur, Docker Desktop arrêté, et accès à RosettaHub pour le homework.
 
-1. Déposer `magasin_mapper.py`, `magasin_reducer.py` et `purchases.txt` dans un bucket S3.
-2. Créer un cluster EMR depuis RosettaHub.
-3. Ajouter l'étape Streaming : mapper et reducer en `s3://...`, entrée `s3://.../purchases.txt`, sortie dans un dossier S3 inexistant.
-4. Lire `part-00000` dans le dossier de sortie une fois l'étape `Completed`.
-5. **Terminer le cluster** après l'expérience pour ne pas consommer de crédits.
+**Limites :**
+- Le sujet est prévu en Java ; la version Python avec Hadoop Streaming reproduit le même traitement sans projet Maven ni compilation.
+- Le homework **AWS EMR** n'a pas été réalisé (erreur de connexion à RosettaHub).
 
-Toujours tester le code en local avant de lancer un job sur le cluster.
+**Perspectives :**
+- Exécuter les mêmes scripts sur un vrai cluster AWS EMR avec une étape « Streaming program ».
+- Utiliser un **combiner** pour réduire les données transférées lors du shuffle (75 Mo dans notre job).
+- Essayer d'autres traitements sur `purchases.txt` : total par produit, par moyen de paiement ou par mois .
